@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Transactions</title>
+    <style>
+        :root {
+            color-scheme: light;
+            font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            color: #172033;
+            background: #f4f6fb;
+            font-synthesis: none;
+        }
+
+        * { box-sizing: border-box; }
+
+        body { margin: 0; min-width: 320px; }
+
+        header {
+            padding: 28px max(24px, calc((100% - 1120px) / 2));
+            color: #fff;
+            background: #172554;
+        }
+
+        header p { margin: 6px 0 0; color: #c7d2fe; }
+        h1, h2, p { margin-top: 0; }
+        h1 { margin-bottom: 0; font-size: 1.55rem; }
+
+        main {
+            display: grid;
+            grid-template-columns: minmax(270px, 340px) minmax(0, 1fr);
+            gap: 22px;
+            max-width: 1120px;
+            margin: 28px auto;
+            padding: 0 20px;
+        }
+
+        .card {
+            min-width: 0;
+            padding: 22px;
+            border: 1px solid #e1e6f0;
+            border-radius: 14px;
+            background: #fff;
+            box-shadow: 0 5px 18px rgb(23 32 51 / 4%);
+        }
+
+        h2 { margin-bottom: 8px; font-size: 1.1rem; }
+        .hint { margin-bottom: 20px; color: #667085; font-size: .9rem; line-height: 1.5; }
+        label { display: block; margin: 15px 0 6px; font-size: .88rem; font-weight: 600; }
+
+        input {
+            width: 100%;
+            min-height: 42px;
+            padding: 9px 11px;
+            border: 1px solid #cbd3e1;
+            border-radius: 8px;
+            color: inherit;
+            font: inherit;
+        }
+
+        input:focus { outline: 3px solid #c7d2fe; border-color: #4f46e5; }
+
+        button {
+            min-height: 42px;
+            padding: 9px 15px;
+            border: 0;
+            border-radius: 8px;
+            color: #fff;
+            background: #4338ca;
+            font: inherit;
+            font-weight: 650;
+            cursor: pointer;
+        }
+
+        button:hover { background: #3730a3; }
+        button:disabled { opacity: .65; cursor: wait; }
+        form button { width: 100%; margin-top: 20px; }
+
+        .toolbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+
+        .toolbar h2 { margin: 0; }
+        .toolbar button { min-height: 36px; padding: 7px 12px; }
+        .table-wrap { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; text-align: left; }
+        th, td { padding: 12px 10px; border-bottom: 1px solid #edf0f5; white-space: nowrap; }
+        th { color: #667085; font-size: .77rem; text-transform: uppercase; letter-spacing: .04em; }
+        td { font-size: .9rem; }
+        .message { min-height: 1.3em; margin: 12px 0 0; font-size: .88rem; }
+        .message.error { color: #b42318; }
+        .message.success { color: #027a48; }
+        .empty { padding: 28px 10px; color: #667085; text-align: center; }
+        .status { color: #027a48; font-weight: 650; }
+
+        @media (max-width: 760px) {
+            main { grid-template-columns: 1fr; margin-top: 18px; }
+            header { padding: 24px 20px; }
+        }
+    </style>
+</head>
+<body>
+<header>
+    <h1>Transaction dashboard</h1>
+    <p>Create and review transaction records</p>
+</header>
+
+<main>
+    <section class="card" aria-labelledby="create-heading">
+        <h2 id="create-heading">New transfer record</h2>
+        <p class="hint">This saves a transaction record. It does not update account balances.</p>
+        <form id="transaction-form">
+            <label for="from-account">From account</label>
+            <input id="from-account" name="fromAccount" autocomplete="off" required>
+
+            <label for="to-account">To account</label>
+            <input id="to-account" name="toAccount" autocomplete="off" required>
+
+            <label for="amount">Amount</label>
+            <input id="amount" name="amount" type="number" min="0.01" step="0.01" inputmode="decimal" required>
+
+            <button id="submit-button" type="submit">Save transaction</button>
+            <p id="form-message" class="message" role="status" aria-live="polite"></p>
+        </form>
+    </section>
+
+    <section class="card" aria-labelledby="list-heading">
+        <div class="toolbar">
+            <h2 id="list-heading">Transactions</h2>
+            <button id="refresh-button" type="button">Refresh</button>
+        </div>
+        <p id="list-message" class="message" role="status" aria-live="polite"></p>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>From</th>
+                    <th>To</th>
+                    <th>Amount</th>
+                    <th>Status</th>
+                    <th>Created</th>
+                </tr>
+                </thead>
+                <tbody id="transaction-rows"></tbody>
+            </table>
+            <p id="empty-state" class="empty" hidden>No transactions found.</p>
+        </div>
+    </section>
+</main>
+
+<script>
+    const form = document.getElementById("transaction-form");
+    const submitButton = document.getElementById("submit-button");
+    const formMessage = document.getElementById("form-message");
+    const listMessage = document.getElementById("list-message");
+    const rows = document.getElementById("transaction-rows");
+    const emptyState = document.getElementById("empty-state");
+
+    function showMessage(element, text, type) {
+        element.textContent = text;
+        element.className = "message" + (type ? " " + type : "");
+    }
+
+    async function readError(response) {
+        const text = await response.text();
+        if (!text) return `Request failed (${response.status})`;
+        try {
+            const body = JSON.parse(text);
+            return body.message || body.error || text;
+        } catch {
+            return text;
+        }
+    }
+
+    function addCell(row, value, className) {
+        const cell = document.createElement("td");
+        cell.textContent = value == null ? "" : String(value);
+        if (className) cell.className = className;
+        row.appendChild(cell);
+    }
+
+    function renderTransactions(transactions) {
+        rows.replaceChildren();
+        emptyState.hidden = transactions.length !== 0;
+
+        for (const transaction of transactions) {
+            const row = document.createElement("tr");
+            addCell(row, transaction.id);
+            addCell(row, transaction.fromAccount);
+            addCell(row, transaction.toAccount);
+            addCell(row, Number(transaction.amount).toFixed(2));
+            addCell(row, transaction.status, "status");
+            addCell(row, transaction.createdAt ? new Date(transaction.createdAt).toLocaleString() : "");
+            rows.appendChild(row);
+        }
+    }
+
+    async function loadTransactions() {
+        showMessage(listMessage, "Loading transactions…");
+        try {
+            const response = await fetch("/api/transactions");
+            if (!response.ok) throw new Error(await readError(response));
+            const transactions = await response.json();
+            if (!Array.isArray(transactions)) throw new Error("Unexpected response from the server");
+            renderTransactions(transactions);
+            showMessage(listMessage, "");
+        } catch (error) {
+            showMessage(listMessage, `Could not load transactions: ${error.message}`, "error");
+        }
+    }
+
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (!form.reportValidity()) return;
+
+        const formData = new FormData(form);
+        const fromAccount = formData.get("fromAccount").trim();
+        const toAccount = formData.get("toAccount").trim();
+        const amount = Number(formData.get("amount"));
+
+        if (!fromAccount || !toAccount) {
+            showMessage(formMessage, "Enter both account names.", "error");
+            return;
+        }
+        if (fromAccount === toAccount) {
+            showMessage(formMessage, "From and to accounts must be different.", "error");
+            return;
+        }
+        if (!Number.isFinite(amount) || amount < 0.01) {
+            showMessage(formMessage, "Enter an amount of at least 0.01.", "error");
+            return;
+        }
+
+        submitButton.disabled = true;
+        showMessage(formMessage, "Saving transaction…");
+        try {
+            const response = await fetch("/api/transactions", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ fromAccount, toAccount, amount })
+            });
+            if (!response.ok) throw new Error(await readError(response));
+            form.reset();
+            showMessage(formMessage, "Transaction saved.", "success");
+            await loadTransactions();
+        } catch (error) {
+            showMessage(formMessage, `Could not save transaction: ${error.message}`, "error");
+        } finally {
+            submitButton.disabled = false;
+        }
+    });
+
+    document.getElementById("refresh-button").addEventListener("click", loadTransactions);
+    loadTransactions();
+</script>
+</body>
+</html>
